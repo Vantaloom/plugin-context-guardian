@@ -1,0 +1,89 @@
+package main
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"vantaloom.dev/sdk/go/contextguardian"
+)
+
+func testGuardian(t *testing.T) *guardian {
+	t.Helper()
+	store, err := openGuardianStore(filepath.Join(t.TempDir(), "data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &guardian{store: store}
+}
+
+func fact(conv string, used, window uint64, compactAt int64) contextguardian.UsageFact {
+	return contextguardian.UsageFact{
+		ConversationID:       conv,
+		RuntimeID:            "vantaloom",
+		BaseRuntimeID:        "vantaloom",
+		UsedTokens:           used,
+		WindowTokens:         window,
+		LastCompactionUnixMs: compactAt,
+	}
+}
+
+func TestPolicySoftReminderOnceAndRuntimeFilter(t *testing.T) {
+	g := testGuardian(t)
+	d := g.evaluateFact(fact("c1", 160_000, 200_000, 0), false)
+	if d.ReminderText == "" {
+		t.Fatal("80% measured usage should produce the one-shot soft reminder")
+	}
+	if again := g.evaluateFact(fact("c1", 162_000, 200_000, 0), false); again.ReminderText != "" {
+		t.Fatal("soft reminder must not repeat before a new compaction")
+	}
+	other := fact("c2", 190_000, 200_000, 0)
+	other.RuntimeID = "claude-code"
+	other.BaseRuntimeID = "claude-code"
+	if d := g.evaluateFact(other, false); d.ReminderText != "" {
+		t.Fatal("non-VM/pi runtimes are outside this plugin's scope")
+	}
+}
+
+func TestPolicyPostCompactionRearmRequiresTwentyPercentWindowGrowth(t *testing.T) {
+	g := testGuardian(t)
+	compactAt := int64(123456)
+	if d := g.evaluateFact(fact("c1", 150_000, 250_000, compactAt), false); d.ReminderText != "" {
+		t.Fatal("first real post-compaction measurement is only the baseline")
+	}
+	// 15k over a 150k baseline is below the 50k (20% window) rearm growth, even when absolute usage crosses 80%.
+	if d := g.evaluateFact(fact("c1", 165_000, 250_000, compactAt), false); d.ReminderText != "" {
+		t.Fatal("guard must suppress reminders until usage grows by 20% of the window after compaction")
+	}
+	if d := g.evaluateFact(fact("c1", 200_000, 250_000, compactAt), false); d.ReminderText == "" {
+		t.Fatal("once growth reaches 20% of the window the guard must re-arm policy")
+	}
+}
+
+func TestNormalizeLeadsDedupesAndKeepsRecencyOrder(t *testing.T) {
+	leads := normalizeLeads([]contextguardian.FileLead{
+		{Path: "a.go", LastIndex: 3, LastOp: "edit"},
+		{Path: "b.go", LastIndex: 9, LastOp: "read"},
+		{Path: "a.go", LastIndex: 3, LastOp: "edit"},
+	})
+	if len(leads) != 2 || leads[0].Path != "b.go" || leads[1].Path != "a.go" {
+		t.Fatalf("unexpected leads: %+v", leads)
+	}
+}
+
+func TestFailedSaveKeepsPreviousSettingsAndReminder(t *testing.T) {
+	g := testGuardian(t)
+	original := g.store.path
+	g.store.path = filepath.Join(t.TempDir(), "missing", "state.json")
+	if err := g.updateSettings(guardianSettings{Disabled: true}); err == nil || g.store.settings().Disabled {
+		t.Fatal("failed save changed active settings")
+	}
+	usage := fact("session", 80, 100, 0)
+	if d := g.evaluateFact(usage, false); !strings.Contains(d.ReminderText, "保存上下文守护状态失败") {
+		t.Fatalf("missing error: %v", d)
+	}
+	g.store.path = original
+	if d := g.evaluateFact(usage, false); !strings.Contains(d.ReminderText, "80%") {
+		t.Fatalf("lost reminder after write failure: %v", d)
+	}
+}

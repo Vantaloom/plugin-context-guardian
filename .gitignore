@@ -1,0 +1,4 @@
+dist/
+plugin
+plugin-context-guardian
+*.exe
