@@ -1,0 +1,28 @@
+{
+  "id": "official.context-guardian",
+  "name": "上下文守护",
+  "version": "1.0.0",
+  "publisher": "Vantaloom",
+  "official": true,
+  "defaultEnabled": true,
+  "category": "expert",
+  "summary": "按真实上下文用量提醒并自动压缩 Vantaloom 与 pi，压缩后用 JEV 判定重读关键文件",
+  "description": "通用宿主接缝与策略分离的可装卸上下文守护：只使用模型或智能体上报的实测用量，约剩余 20% 时提醒收尾，达到高阈值后自动触发压缩；Vantaloom 原生 VM 压缩后由 JEV 判定并重读关键文件，带压缩后 20% 窗口增长重武装防循环保护。停用或卸载后能力随插件撤下。",
+  "hue": 186,
+  "hasSettings": true,
+  "inject": ["acp-host", "conversations"],
+  "optionalInject": ["jev", "model-gateway"],
+  "routes": [
+    "/internal/context-guardian/",
+    "/official.context-guardian/"
+  ],
+  "provides": [
+    "agent.context-guardian",
+    "harness.capability.context-guardian",
+    "agent.turn-context.context-guardian"
+  ],
+  "permissions": ["network"],
+  "frontend": {
+    "entry": "web/index.mjs"
+  }
+}
