@@ -8,6 +8,13 @@
   "category": "expert",
   "summary": "上下文快用完时提醒智能体，并自动压缩",
   "description": "只看模型或智能体上报的实际用量。剩余约 20% 时提醒智能体收尾，再高就自动压缩，压缩后由 JEV 判断要重读哪些关键文件。",
+  "translations": {
+    "en": {
+      "name": "Context guardian",
+      "summary": "Reminds agents when the context runs low, and compacts it",
+      "description": "Goes only by the usage the model or the agent reports. With about 20% left it reminds the agent to wrap up; further on it compacts automatically, and JEV then decides which key files to read again."
+    }
+  },
   "permissions": [
     "network"
   ],
