@@ -1,10 +1,12 @@
 package main
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect"
 	"vantaloom.dev/sdk/go/contextguardian"
 )
 
@@ -143,5 +145,25 @@ func TestGrowthKeepsCooldownForNewerOrFailedRequests(t *testing.T) {
 				t.Fatalf("lost request cooldown: %+v", st)
 			}
 		})
+	}
+}
+
+func TestOnlyWaitForBusyTurns(t *testing.T) {
+	const legacy = "会话正在运行中，请等待本轮完成后再压缩上下文"
+	for _, tc := range []struct {
+		reason, message string
+		want            bool
+	}{
+		{"session-busy", "busy", true}, {"", legacy, true}, {"history-small", legacy, false},
+		{"", "暂时没有足够的旧消息可压缩。", false}, {"", "会话尚未绑定智能体", false},
+	} {
+		e := connect.NewError(connect.CodeFailedPrecondition, errors.New(tc.message))
+		e.Meta().Set("Vantaloom-Compaction-Reason", tc.reason)
+		if waitingForTurn(e) != tc.want {
+			t.Errorf("reason %q: %v", tc.reason, e)
+		}
+	}
+	if waitingForTurn(connect.NewError(connect.CodeInternal, errors.New(legacy))) || waitingForTurn(errors.New(legacy)) {
+		t.Fatal("unexpected retry")
 	}
 }

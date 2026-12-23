@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -117,6 +118,20 @@ func (g *guardian) evaluateFact(fact contextguardian.UsageFact, allowAuto bool) 
 	return contextguardian.Decision{ReminderText: reminder}
 }
 
+// Only an active turn can finish on its own. Insufficient history, missing
+// settings and an agent awaiting the next message all need user input.
+func waitingForTurn(err error) bool {
+	var rpc *connect.Error
+	if !errors.As(err, &rpc) || rpc.Code() != connect.CodeFailedPrecondition {
+		return false
+	}
+	if reason := rpc.Meta().Get("Vantaloom-Compaction-Reason"); reason != "" {
+		return reason == "session-busy"
+	}
+	// Older hosts did not send a machine-readable reason.
+	return rpc.Message() == "会话正在运行中，请等待本轮完成后再压缩上下文"
+}
+
 func (g *guardian) requestAutoCompaction(fact contextguardian.UsageFact) (bool, error) {
 	g.inflightMu.Lock()
 	if g.inflight[fact.ConversationID] {
@@ -176,7 +191,7 @@ func (g *guardian) requestAutoCompaction(fact contextguardian.UsageFact) (bool, 
 				err = fmt.Errorf("智能体没有完成压缩")
 			}
 			lastErr = err
-			if connect.CodeOf(err) != connect.CodeFailedPrecondition {
+			if !waitingForTurn(err) {
 				break
 			}
 			select {
