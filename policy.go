@@ -87,6 +87,12 @@ func (g *guardian) evaluateFact(fact contextguardian.UsageFact, allowAuto bool) 
 			if rearmGrowth == 0 || fact.UsedTokens < st.BaselineUsed+rearmGrowth {
 				return
 			}
+			// A completed compaction followed by a fresh 20% of the window
+			// in new input is a new workload, not a duplicate of the old one.
+			// Keep the time guard for failed or newer requests.
+			if st.LastHardRequestUnixMs <= st.LastCompactionUnixMs && st.LastError == "" {
+				st.LastHardRequestUnixMs = 0
+			}
 			st.Guarded = false
 			st.SoftReminded = false
 		}

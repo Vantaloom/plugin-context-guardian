@@ -43,10 +43,10 @@ func (g *guardian) selectRereadFiles(ctx context.Context, req contextguardian.Re
 	}
 	channelModel := strings.TrimSpace(setRes.Msg.GetSettings().GetChannelModel())
 	if channelModel == "" {
-		return nil, fmt.Errorf("JEV channel_model is not configured; refusing to guess reread files")
+		return nil, fmt.Errorf("上下文守护需要 JEV 判定要重读的文件。请在 JEV 判据设置中选择渠道和模型，再重新压缩。 / Select a channel and model in JEV settings before retrying compaction.")
 	}
 	if setRes.Msg.GetSettings().GetDisabled() {
-		return nil, fmt.Errorf("JEV is disabled; refusing to guess reread files")
+		return nil, fmt.Errorf("上下文守护的文件重读需要 JEV。请在 JEV 判据设置中启用服务，再重新压缩。 / Enable JEV before retrying compaction.")
 	}
 
 	state := map[string]any{

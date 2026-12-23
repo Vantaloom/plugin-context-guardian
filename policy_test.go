@@ -87,3 +87,61 @@ func TestFailedSaveKeepsPreviousSettingsAndReminder(t *testing.T) {
 		t.Fatalf("lost reminder after write failure: %v", d)
 	}
 }
+
+func TestGrowthAfterSuccessfulCompactionReleasesOldCooldown(t *testing.T) {
+	g := testGuardian(t)
+	started := nowMs() - 50_000
+	if err := g.store.mutateConversation("qa", func(st *conversationGuardState) {
+		st.LastHardRequestUnixMs = started
+		st.Guarded = true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// The first measurement sets the baseline. Avoid issuing another request
+	// for small changes, even when the absolute occupancy is already high.
+	for _, used := range []uint64{41828, 44000, 50627} {
+		g.evaluateFact(fact("qa", used, 44000, started+23000), false)
+		st := g.store.disk.Conversations["qa"]
+		if !st.Guarded || st.LastHardRequestUnixMs != started {
+			t.Fatalf("early retry: %+v", st)
+		}
+	}
+	g.evaluateFact(fact("qa", 56255, 44000, started+23000), false)
+	st := g.store.disk.Conversations["qa"]
+	if st.Guarded || st.LastHardRequestUnixMs != 0 {
+		t.Fatalf("prior successful request blocked new usage: %+v", st)
+	}
+}
+
+func TestGrowthKeepsCooldownForNewerOrFailedRequests(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		offset    int64
+		lastError string
+	}{
+		{"newer", 1000, ""},
+		{"failed", -1000, "failed"},
+		{"newer failure", 1000, "failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := testGuardian(t)
+			completed := nowMs() - 10_000
+			started := completed + tc.offset
+			if err := g.store.mutateConversation("qa", func(st *conversationGuardState) {
+				st.LastCompactionUnixMs = completed
+				st.Guarded = true
+				st.BaselineUsed = 41828
+				st.LastHardRequestUnixMs = started
+				st.LastError = tc.lastError
+				st.ErrorReported = tc.lastError != ""
+			}); err != nil {
+				t.Fatal(err)
+			}
+			g.evaluateFact(fact("qa", 56255, 44000, completed), false)
+			st := g.store.disk.Conversations["qa"]
+			if st.Guarded || st.LastHardRequestUnixMs != started {
+				t.Fatalf("lost request cooldown: %+v", st)
+			}
+		})
+	}
+}
