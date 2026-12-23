@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -170,10 +171,13 @@ func (g *guardian) requestAutoCompaction(fact contextguardian.UsageFact) (bool, 
 				cancel()
 				return
 			}
-			result, err := g.hostCli.CompactSession(callCtx, connect.NewRequest(&acphostv1.CompactSessionRequest{
-				ConversationId: fact.ConversationID,
-				RuntimeId:      fact.RuntimeID,
-			}))
+			request := connect.NewRequest(&acphostv1.CompactSessionRequest{
+				ConversationId: fact.ConversationID, RuntimeId: fact.RuntimeID,
+			})
+			if fact.MeasuredAtUnixMs > 0 {
+				request.Header().Set("Vantaloom-Usage-Measured-At", strconv.FormatInt(fact.MeasuredAtUnixMs, 10))
+			}
+			result, err := g.hostCli.CompactSession(callCtx, request)
 			cancel()
 			if err == nil && result.Msg.GetCompacted() {
 				if err := g.store.mutateConversation(fact.ConversationID, func(st *conversationGuardState) {
