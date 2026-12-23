@@ -1,7 +1,7 @@
 {
   "id": "official.context-guardian",
   "name": "上下文守护",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "api": "1.0",
   "publisher": "Vantaloom",
   "official": true,
